@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [scripts/build-stats.mjs]
+    paths: [scripts/build-stats.mjs, assets/portrait.json]
 permissions:
   contents: write
 jobs:

@@ -40,6 +40,10 @@
 <p><picture><source media="(prefers-color-scheme: dark)" srcset="assets/heading-github-dark.svg"><img src="assets/heading-github-light.svg" width="100%" alt="GitHub"></picture></p>
 
 <p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/w1tneess/w1tneess/stats-output/neofetch-dark.svg" /><img src="https://raw.githubusercontent.com/w1tneess/w1tneess/stats-output/neofetch-light.svg" width="100%" alt="neofetch for w1tneess@github: an ASCII portrait of Advaita Chandra beside name, role, location, time on GitHub, top languages, contact links and GitHub stats" /></picture>
+</p>
+
+<p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/w1tneess/w1tneess/stats-output/activity-dark.svg" /><img src="https://raw.githubusercontent.com/w1tneess/w1tneess/stats-output/activity-light.svg" width="100%" alt="Contributions in the last year as a 3D city of days, with current streak, longest streak and busiest day" /></picture>
 </p>
 

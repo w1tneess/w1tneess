@@ -1,6 +1,6 @@
 // Builds the activity city, GitHub stats and top-languages cards (light/dark) from public API data.
 // Run: GITHUB_TOKEN=... node scripts/build-stats.mjs <outDir> [username]
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const OUT = process.argv[2] || "out";
 const USER = process.argv[3] || process.env.GITHUB_REPOSITORY_OWNER || "w1tneess";
@@ -46,6 +46,7 @@ async function collect() {
       ["Commits", commits], ["Pull requests", prs], ["Issues", issues],
     ],
     langs: Object.entries(langs).sort((a, b) => b[1] - a[1]),
+    user: { created: user.created_at.slice(0, 10), followers: user.followers, following: user.following, repos: user.public_repos, stars: repos.reduce((s, r) => s + r.stargazers_count, 0) },
   };
 }
 
@@ -150,11 +151,101 @@ ${floor}${blocks}${months}
 </svg>`;
 }
 
+// ---- neofetch: ASCII portrait of the avatar beside a system-info block ----
+// Every glyph gets an explicit x, so columns and dot leaders line up whatever monospace font the viewer has.
+const PROFILE = {
+  name: "Advaita Chandra", role: "Student", location: "India", about: "you know who I am.",
+  contact: [["GitHub", "github.com/w1tneess"], ["Website", "advaitachandra.in"], ["X", "@w1tneess_"]],
+};
+const ACCENT = {
+  dark: { key: "#58a6ff", prompt: "#3fb950", swatch: ["#484f58", "#f85149", "#3fb950", "#d29922", "#58a6ff", "#bc8cff", "#39c5cf", "#f0f0f0"] },
+  light: { key: "#0969da", prompt: "#1a7f37", swatch: ["#0a0a0a", "#cf222e", "#1a7f37", "#9a6700", "#0969da", "#8250df", "#1b7c83", "#d0d7de"] },
+};
+const RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+const PORTRAIT = JSON.parse(readFileSync(new URL("../assets/portrait.json", import.meta.url), "utf8"));
+
+function uptime(created, today) {
+  const [a, b] = [day(created), day(today)];
+  let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth() - (b.getUTCDate() < a.getUTCDate() ? 1 : 0);
+  if (m < 1) return "less than a month";
+  const y = Math.floor(m / 12); m %= 12;
+  return [y && `${y} year${y > 1 ? "s" : ""}`, m && `${m} month${m > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+}
+if (uptime("2025-01-20", "2026-12-02") !== "1 year, 10 months" || uptime("2026-11-20", "2026-12-02") !== "less than a month") throw new Error("uptime self-check failed");
+
+// segs: [[text, colour], ...] laid out on a fixed grid starting at x.
+const mono = (x, y, cw, segs, attrs = "") => {
+  const chars = [...segs.map(([s]) => s).join("")];
+  return `<text x="${chars.map((_, i) => f1(x + i * cw)).join(" ")}" y="${y}" xml:space="preserve"${attrs}>${segs.map(([s, c]) => `<tspan fill="${c}">${esc(s)}</tspan>`).join("")}</text>`;
+};
+
+function portraitRows(x0, y0) {
+  const { cw: CW, lh: LH } = PORTRAIT, q = (v) => Math.round(v / 17).toString(16); // 4-bit colour keeps runs long and the file small
+  return PORTRAIT.cells.map((row, y) => {
+    const cells = row.match(/.{8}/g).map((h) => {
+      const [r, g, b, l] = hex(`#${h}`).concat(parseInt(h.slice(6), 16));
+      const ch = l < 38 ? " " : RAMP[Math.min(RAMP.length - 1, Math.floor(((l - 38) / 218) * RAMP.length))]; // drop the dark backdrop
+      // The portrait always sits on a dark screen, so lift every colour to a readable brightness.
+      const top = Math.max(r, g, b, 1), want = 150 + l / 2.6;
+      const [cr, cg, cb] = [r, g, b].map((v) => Math.min(255, (v * want) / top));
+      return [ch, `#${q(cr)}${q(cg)}${q(cb)}`];
+    });
+    const segs = [];
+    for (const [ch, c] of cells) {
+      const last = segs[segs.length - 1];
+      if (last && (last[1] === c || ch === " ")) last[0] += ch; else segs.push([ch, c]);
+    }
+    return mono(x0, f1(y0 + y * LH), CW, segs, ` font-size="${f1(LH * 1.05)}" font-weight="700" class="m" style="animation-delay:${y * 15}ms"`);
+  }).join("");
+}
+
+function neofetchCard(t, mode, { user, langs, calendar }) {
+  const a = { ...ACCENT[mode] }, CW = 8.4, LH = 20, PAD = 40;
+  const days = calendar.weeks.flat(), today = days[days.length - 1].date;
+  const { current, longest } = streaks(days);
+  const host = `${USER}@github`, n = (v) => Number(v).toLocaleString("en-US");
+  const SP = 14, PW = PORTRAIT.cols * PORTRAIT.cw + SP * 2, PH = PORTRAIT.rows * PORTRAIT.lh + SP * 2;
+  const IX = PAD + PW + 40, COLS = Math.floor((1200 - PAD - IX) / CW);
+  const lead = (k, v, w) => [[". ", t.muted], [`${k}: `, a.key], [`${".".repeat(Math.max(1, w - k.length - String(v).length - 5))} `, t.muted], [String(v), t.text]];
+  const head = (h) => [[". ", t.muted], [h, a.key], [` ${"─".repeat(COLS - h.length - 3)}`, t.border]];
+  const half = Math.floor((COLS - 3) / 2);
+  const pair = (k1, v1, k2, v2) => [...lead(k1, v1, half), [" │ ", t.border], ...lead(k2, v2, half).slice(1)];
+  const lines = [
+    [[host, a.key], [` ${"─".repeat(COLS - host.length - 1)}`, t.border]],
+    lead("Name", PROFILE.name, COLS), lead("Role", PROFILE.role, COLS), lead("Location", PROFILE.location, COLS),
+    lead("Uptime", `${uptime(user.created, today)} on GitHub`, COLS), lead("Languages", langs.slice(0, 4).map(([l]) => l).join(", "), COLS),
+    null, head("About"), [["  ", t.muted], [PROFILE.about, t.text]],
+    null, head("Contact"), ...PROFILE.contact.map(([k, v]) => lead(k, v, COLS)),
+    null, head("GitHub Stats"),
+    pair("Repos", n(user.repos), "Stars", n(user.stars)), pair("Followers", n(user.followers), "Following", n(user.following)),
+    pair("Contributions", n(calendar.total), "Active days", n(days.filter((d) => d.n > 0).length)),
+    pair("Streak", `${current}d`, "Best streak", `${longest}d`),
+  ];
+  const top = PAD + 64, H2 = Math.max(top + lines.length * LH + 104, top + PH + 70);
+  const info = lines.map((l, i) => (l ? mono(IX, top + i * LH, CW, l, ` class="m" style="animation-delay:${400 + i * 45}ms"`) : "")).join("");
+  const sy = top + lines.length * LH + 4;
+  const swatches = a.swatch.map((c, i) => `<rect x="${f1(IX + i * CW * 3)}" y="${sy}" width="${f1(CW * 3)}" height="14" fill="${c}"/>`).join("");
+  const prompt = [[host, a.prompt], [":", t.muted], ["~", a.key], ["$ ", t.muted]];
+  const cmdX = PAD + prompt.reduce((s, [p]) => s + p.length, 0) * CW;
+  const py = Math.max(top - 14, top - 14 + (lines.length * LH - PH) / 2); // screen top
+  const endY = H2 - PAD + 4;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${H2}" viewBox="0 0 1200 ${H2}" font-family="${MONO}" font-size="14" role="img" aria-label="neofetch for ${host}: ${esc(PROFILE.name)}, ${esc(PROFILE.role)}. ${n(calendar.total)} contributions in the last year, current streak ${current} days.">
+<style>.m{animation:up .5s cubic-bezier(.22,1,.36,1) both}@keyframes up{from{opacity:0;transform:translateY(4px)}}.type{animation:type .9s steps(8) .15s both;transform-origin:right}@keyframes type{from{transform:scaleX(1)}to{transform:scaleX(0)}}.cur{animation:blink 1.1s steps(1) infinite}@keyframes blink{50%{opacity:0}}@media (prefers-reduced-motion:reduce){.m,.type,.cur{animation:none}.type{display:none}}</style>
+<rect x=".5" y=".5" width="1199" height="${H2 - 1}" rx="16" fill="${t.bg}" stroke="${t.border}"/>
+${mono(PAD, PAD + 8, CW, [...prompt, ["neofetch", t.text]])}<rect class="type" x="${f1(cmdX - 1)}" y="${PAD - 8}" width="${f1(CW * 8 + 2)}" height="22" fill="${t.bg}"/>
+<clipPath id="scr"><rect x="${PAD}" y="${f1(py)}" width="${f1(PW)}" height="${f1(PH)}" rx="12"/></clipPath>
+<g class="m"><rect x="${PAD}" y="${f1(py)}" width="${f1(PW)}" height="${f1(PH)}" rx="12" fill="#07090d"/><image href="${PORTRAIT.photo}" x="${PAD + SP}" y="${f1(py + SP - PORTRAIT.lh * 0.8)}" width="${f1(PW - SP * 2)}" height="${f1(PH - SP * 2)}" preserveAspectRatio="none" opacity=".34" clip-path="url(#scr)"/><rect x="${PAD + .5}" y="${f1(py + .5)}" width="${f1(PW - 1)}" height="${f1(PH - 1)}" rx="12" fill="none" stroke="${t.border}"/></g>
+${portraitRows(PAD + SP, py + SP)}${info}<g class="m" style="animation-delay:${400 + lines.length * 45}ms">${swatches}</g>
+${mono(PAD, endY, CW, prompt)}<rect class="cur" x="${f1(cmdX)}" y="${endY - 12}" width="${f1(CW)}" height="16" fill="${t.text}"/>
+</svg>`;
+}
+
 const data = await collect();
 mkdirSync(OUT, { recursive: true });
 for (const [mode, t] of Object.entries(THEMES)) {
   writeFileSync(`${OUT}/stats-${mode}.svg`, statsCard(t, data));
   writeFileSync(`${OUT}/languages-${mode}.svg`, langsCard(t, data));
   writeFileSync(`${OUT}/activity-${mode}.svg`, activityCard(t, data));
+  writeFileSync(`${OUT}/neofetch-${mode}.svg`, neofetchCard(t, mode, data));
 }
 console.log(JSON.stringify(data.metrics), data.langs.slice(0, 5).map(([l]) => l).join(","));
